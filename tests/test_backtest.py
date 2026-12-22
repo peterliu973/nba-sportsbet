@@ -31,7 +31,8 @@ def synthetic_games(seed=0):
 def fold(games, monkeypatch):
     monkeypatch.setattr(backtest, "ELO_GRID", {"k": [10, 30], "home_adv": [0, 100], "carryover": [0.5, 0.9]})
     base, runs = backtest.elo_runs(games)
-    market = pd.DataFrame({"game_id": games["game_id"], "p_home_market": 0.5,
+    market = pd.DataFrame({"game_id": games["game_id"], "home_spread": -1.5, "total": 220.5,
+                           "ml_home": -120, "ml_away": 100, "p_home_market": 0.5,
                            "p_home_spread": 0.5, "p_source": "moneyline"})
     return backtest.run_fold(base, runs, SEASONS[1:3], SEASONS[3], recent=1, market=market)
 

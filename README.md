@@ -9,7 +9,7 @@ What's the chance the home team wins tonight? This project builds that number fo
 | 1 | Games + betting lines in one table | **done** (2024-25) |
 | 2 | Elo ratings + logistic regression (rest days, home court) | **done** |
 | 3 | Backtest: train on older seasons, test on a newer one; log loss + calibration | **done**: 13 seasons, 0.020 behind the market |
-| 4 | Convert probabilities to American odds with vig; compare to market lines | planned |
+| 4 | Convert probabilities to American odds with vig; compare to market lines | **done**: 2.6 pts from the market on average |
 | 5 | LLM injury agent; measure whether it improves the model | planned |
 | — | Web page: my line vs. the market line, per game | planned |
 
@@ -89,6 +89,67 @@ What it shows:
 
 Outputs: `data/processed/backtest_predictions.csv` (every test game) and `backtest_by_season.csv`.
 
+## Step 4: my lines vs. the market's
+
+`python -m nbabet.lines` (after the backtest)
+
+Every walk-forward probability from step 3 becomes two lines:
+
+- **Moneyline:** a fair price in American odds (60% → −150), plus a vigged price. The vig spreads the market's average moneyline hold from earlier seasons (3.5–4.2%) over both sides.
+- **Point spread:** the inverse of the spread↔probability mapping from step 1, fit on earlier seasons only, and rounded to the half point for display. Spreads exist for every season, so this is the comparison that covers all 13.
+
+Example from the last day of 2024-25 (2025-04-13):
+
+| Game | My P(home) | My spread | Market spread | My moneyline (home / away) | Result |
+|---|---|---|---|---|---|
+| CHI @ PHI | 27.3% | +6.5 | +7.5 | +253 / −306 | PHI lost by 20 |
+| OKC @ NOP | 11.1% | +14.0 | +13.5 | +767 / −1183 | NOP lost by 15 |
+| IND @ CLE | 70.2% | −5.5 | **+6.5** | −268 / +223 | CLE lost by 8 |
+| PHX @ SAC | 63.0% | −3.5 | **−15.5** | −189 / +161 | SAC won by 11 |
+
+The first two are typical. The bold ones are the end-of-season problem below: Cleveland had already clinched the East's top seed. A home team going from my 5.5-point favorite to a 6.5-point underdog means the market expected its starters to sit.
+
+### How close (15,665 games, 2012-13 to 2024-25)
+
+| | |
+|---|---|
+| Mean distance from the market spread | 2.6 points |
+| Within 1 point / within 3 points | 25% / 67% |
+| Error predicting the final margin (RMSE), my spread | 13.01 points |
+| Error predicting the final margin (RMSE), market spread | 12.61 points |
+
+### Where it misses
+
+"RMSE gap" is how many points worse my spread is than the market's at predicting the final margin.
+
+| Situation | Games | RMSE gap |
+|---|---|---|
+| Final 3 days of the regular season | 350 | **1.93** |
+| Days 4–7 from the end | 369 | 1.03 |
+| Rest of the season | 14,946 | 0.35 |
+| Market favorite by 10.5+ points | 2,430 | 0.76 |
+| 2020-21 (COVID protocols, players out at short notice) | 1,080 | 0.68 |
+| Home team on a back-to-back | 1,380 | 0.49 |
+
+- **End-of-season resting is the biggest single miss.** The final 3 days are 2.2% of games but 11.9% of my extra squared error. Teams locked into a seed, or out of the race, sit their starters. The market prices that in and Elo can't.
+- **Roster changes are the next one.** The team-seasons where my model and the market disagree most all follow roster news that Elo only learns about through results:
+  - 2014-15 Cavaliers: LeBron's return. My model rated them 3.3 points below the market all season.
+  - 2019-20 Warriors: Curry and Thompson out. 4.2 points above the market.
+  - 2023-24 Grizzlies: Morant suspended and then injured. 3.6 points above the market.
+- Both are information about **who is playing**, which is exactly what step 5's injury agent is meant to supply.
+
+### Would betting the disagreements have made money? No.
+
+| Strategy | Bets | Won | Return per bet |
+|---|---|---|---|
+| Bet my side at the market spread (−110) when we disagree by 0.5+ points | 13,636 | 50.1% | −4.3% ± 1.6% |
+| Same, only when we disagree by 3+ points | 5,203 | 49.9% | −4.6% ± 2.6% |
+| Bet the moneyline when my model sees positive expected value | 10,382 | — | −1.0% ± 3.0% |
+
+On spreads my picks win at a coin-flip rate. 52.4% is needed to break even at −110, so the return is exactly the cost of the vig. Bigger disagreements don't help: when my model disagrees a lot with the market, the market is usually the one that knows something, like a resting star. The moneyline result can't be told apart from losing the vig. The model also thinks it has a 24% average edge on those bets, which shows how overconfident it is wherever it disagrees with the market. The market's lines may be closing lines (the dataset doesn't say), so these results don't reflect betting early at opening prices.
+
+Output: `data/processed/lines.csv`, one row per game with my lines next to the market's. This is the input for the web page.
+
 ## Setup
 
 ```bash
@@ -98,6 +159,7 @@ pip install -r requirements.txt
 python -m nbabet.build_dataset --season 2024-25
 python -m nbabet.baseline --test 2024-25
 python -m nbabet.backtest
+python -m nbabet.lines
 pytest
 ```
 
@@ -118,7 +180,8 @@ nbabet/
   features.py       rest days, back-to-backs, bubble neutral sites
   baseline.py       Elo tuning, logistic regression, one held-out season
   backtest.py       walk-forward backtest over many seasons
-tests/              team map, pivot, join, odds conversion, Elo + backtest leakage, rest days
+  lines.py          probabilities -> moneylines and spreads; comparison with the market
+tests/              team map, pivot, join, odds and line conversions, Elo + backtest leakage, rest days
 web/                future model-vs-market page
 ```
 

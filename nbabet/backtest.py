@@ -63,7 +63,8 @@ def run_fold(base: pd.DataFrame, runs: dict, train_seasons: list[str], test_seas
     test["p_lr_all"] = fit_logreg(train).predict_proba(X)[:, 1]
     test["p_lr_recent"] = fit_logreg(recent_train).predict_proba(X)[:, 1]
     test["home_rate"] = recent_train["home_win"].mean()
-    test = test.merge(market[["game_id", "p_home_market", "p_home_spread", "p_source"]],
+    test = test.merge(market[["game_id", "home_spread", "total", "ml_home", "ml_away",
+                              "p_home_market", "p_home_spread", "p_source"]],
                       on="game_id", how="left", validate="one_to_one")
     if test["p_home_market"].isna().any():
         raise ValueError(f"{test_season}: games without a market probability")
@@ -149,7 +150,7 @@ def main(argv=None) -> None:
     preds_out, table_out = PROCESSED_DIR / "backtest_predictions.csv", PROCESSED_DIR / "backtest_by_season.csv"
     keep = ["game_id", "season", "date", "home", "away", "home_pts", "away_pts", "home_win", "neutral_site",
             "home_rest", "away_rest", "elo_diff", "p_elo", "p_lr_all", "p_lr_recent", "home_rate",
-            "p_home_market", "p_home_spread", "p_source"]
+            "home_spread", "total", "ml_home", "ml_away", "p_home_market", "p_home_spread", "p_source"]
     preds[keep].to_csv(preds_out, index=False, date_format="%Y-%m-%d")
     table.to_csv(table_out, index=False)
     print(f"\nwrote {preds_out.name}, {table_out.name} to data/processed/")
