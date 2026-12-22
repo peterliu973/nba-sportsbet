@@ -63,7 +63,16 @@ def build_export(lines: pd.DataFrame) -> dict:
         "columns": COLUMNS,
         "seasons": sorted(out["season"].unique().tolist()),
         "games": rows,
+        "teams": team_meta(),
     }
+
+
+def team_meta() -> dict:
+    """NBA team id (for logo URLs), full name and nickname, from nba_api's offline team list."""
+    from nba_api.stats.static import teams
+
+    return {t["abbreviation"]: {"id": t["id"], "name": t["full_name"], "nickname": t["nickname"]}
+            for t in teams.get_teams()}
 
 
 def main() -> None:

@@ -25,3 +25,5 @@ def test_export_rows_follow_columns_and_are_json_safe():
     assert first["my_spread"] == -3.21                           # kept unrounded to 2 dp
     assert last["mkt_spread"] is None and last["mkt_ml_home"] is None
     json.dumps(out, allow_nan=False)                             # raises if any NaN slipped through
+    assert len(out["teams"]) == 30
+    assert out["teams"]["BOS"] == {"id": 1610612738, "name": "Boston Celtics", "nickname": "Celtics"}
