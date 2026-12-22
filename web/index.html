@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NBA lines: my model vs. the market</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="viz-root">
+    <header class="page-header">
+      <div>
+        <h1>NBA lines: my model vs. the market</h1>
+        <p class="subtitle">Home-win probabilities from an Elo + logistic regression model, refit each season on earlier seasons only, turned into point spreads and moneylines and set next to the real lines.</p>
+      </div>
+      <button id="theme-toggle" class="ghost-button" type="button" aria-label="Switch color theme">Dark mode</button>
+    </header>
+
+    <section class="filters" aria-label="Filters">
+      <label>Season
+        <select id="f-season"></select>
+      </label>
+      <label>Team
+        <select id="f-team"></select>
+      </label>
+      <label>Games
+        <select id="f-games">
+          <option value="all">All games</option>
+          <option value="disagree">Disagree by 3+ points</option>
+          <option value="final">Final 3 days of the season</option>
+          <option value="b2b">A team on a back-to-back</option>
+        </select>
+      </label>
+      <p class="filter-note" id="filter-note"></p>
+    </section>
+
+    <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+    <section class="charts">
+      <article class="card">
+        <h2>Log loss by season</h2>
+        <p class="card-sub">Lower is better. The selected season is shaded.</p>
+        <div class="legend" aria-hidden="true">
+          <span><i class="key key-line s1"></i>My model</span>
+          <span><i class="key key-line s2"></i>Market</span>
+        </div>
+        <div class="chart" id="season-chart" tabindex="0" role="img"></div>
+        <details>
+          <summary>Table view</summary>
+          <div class="table-wrap"><table class="data-table" id="season-table"></table></div>
+        </details>
+      </article>
+
+      <article class="card">
+        <h2>Calibration</h2>
+        <p class="card-sub">Predicted home-win chance vs. how often the home team actually won, in 10-point buckets with 20+ games.</p>
+        <div class="legend" aria-hidden="true">
+          <span><i class="key key-line s1"></i>My model</span>
+          <span><i class="key key-line s2"></i>Market</span>
+          <span><i class="key key-ref"></i>Perfect calibration</span>
+        </div>
+        <div class="chart" id="calib-chart"></div>
+        <details>
+          <summary>Table view</summary>
+          <div class="table-wrap"><table class="data-table" id="calib-table"></table></div>
+        </details>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>Where my line misses</h2>
+      <p class="card-sub">Error predicting the final margin (RMSE, points) using each spread. "Gap" is how much worse mine is.</p>
+      <div class="table-wrap"><table class="data-table" id="miss-table"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="table-head">
+        <div>
+          <h2>Games</h2>
+          <p class="card-sub">Spreads are from the home team's side: −6.5 means the home team is favored by 6.5. Shaded rows disagree with the market by 3+ points.</p>
+        </div>
+        <div class="pager" id="pager-top"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table games" id="games-table"></table>
+      </div>
+      <div class="pager" id="pager-bottom"></div>
+    </section>
+
+    <footer class="page-footer" id="footer"></footer>
+  </div>
+
+  <div class="tooltip" id="tooltip" role="status" aria-live="polite" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -11,7 +11,7 @@ What's the chance the home team wins tonight? This project builds that number fo
 | 3 | Backtest: train on older seasons, test on a newer one; log loss + calibration | **done**: 13 seasons, 0.020 behind the market |
 | 4 | Convert probabilities to American odds with vig; compare to market lines | **done**: 2.6 pts from the market on average |
 | 5 | LLM injury agent; measure whether it improves the model | planned |
-| — | Web page: my line vs. the market line, per game | planned |
+| — | Web page: my line vs. the market line, per game | **done**: static page in [`web/`](web/) |
 
 ## Step 1 result: 2024-25
 
@@ -148,7 +148,7 @@ The first two are typical. The bold ones are the end-of-season problem below: Cl
 
 On spreads my picks win at a coin-flip rate. 52.4% is needed to break even at −110, so the return is exactly the cost of the vig. Bigger disagreements don't help: when my model disagrees a lot with the market, the market is usually the one that knows something, like a resting star. The moneyline result can't be told apart from losing the vig. The model also thinks it has a 24% average edge on those bets, which shows how overconfident it is wherever it disagrees with the market. The market's lines may be closing lines (the dataset doesn't say), so these results don't reflect betting early at opening prices.
 
-Output: `data/processed/lines.csv`, one row per game with my lines next to the market's. This is the input for the web page.
+Output: `data/processed/lines.csv`, one row per game with my lines next to the market's. [`web/index.html`](web/) shows the same data as an interactive page, with filters by season, team and situation.
 
 ## Setup
 
@@ -160,6 +160,7 @@ python -m nbabet.build_dataset --season 2024-25
 python -m nbabet.baseline --test 2024-25
 python -m nbabet.backtest
 python -m nbabet.lines
+python -m nbabet.export_web   # then open web/index.html
 pytest
 ```
 
@@ -181,8 +182,9 @@ nbabet/
   baseline.py       Elo tuning, logistic regression, one held-out season
   backtest.py       walk-forward backtest over many seasons
   lines.py          probabilities -> moneylines and spreads; comparison with the market
+  export_web.py     per-game lines -> web/data.js for the page
 tests/              team map, pivot, join, odds and line conversions, Elo + backtest leakage, rest days
-web/                future model-vs-market page
+web/                static page: my lines vs. the market's (open web/index.html)
 ```
 
 ## Rules for later steps
