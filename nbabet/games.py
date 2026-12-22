@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from nbabet import RAW_DIR
+from nbabet.teams import to_franchise
 
 RAW_COLUMNS = ["GAME_ID", "GAME_DATE", "TEAM_ABBREVIATION", "MATCHUP", "PTS", "WL"]
 
@@ -61,8 +62,8 @@ def pivot_games(raw: pd.DataFrame) -> pd.DataFrame:
     games = pd.DataFrame({
         "game_id": home.index,
         "date": pd.to_datetime(home["GAME_DATE"]).dt.normalize().values,
-        "home": home["TEAM_ABBREVIATION"].values,
-        "away": away.loc[home.index, "TEAM_ABBREVIATION"].values,
+        "home": home["TEAM_ABBREVIATION"].map(to_franchise).values,
+        "away": away.loc[home.index, "TEAM_ABBREVIATION"].map(to_franchise).values,
         "home_pts": home["PTS"].astype(int).values,
         "away_pts": away.loc[home.index, "PTS"].astype(int).values,
         "neutral_site": (~per_game.loc[home.index, "has_vs"]).values,

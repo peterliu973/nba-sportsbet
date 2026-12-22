@@ -68,7 +68,7 @@ def load_market(test: str) -> pd.DataFrame:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--first", default="2014-15", help="warm-up season (not scored)")
+    ap.add_argument("--first", default="2007-08", help="warm-up season (not scored)")
     ap.add_argument("--test", default="2024-25", help="held-out season")
     ap.add_argument("--recent", type=int, default=3, help="seasons in the 'recent' regression window")
     args = ap.parse_args(argv)

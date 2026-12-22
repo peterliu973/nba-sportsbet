@@ -78,6 +78,7 @@ def add_market_probs(df: pd.DataFrame, spread_model) -> pd.DataFrame:
     from_ml = no_vig_home_prob(df["ml_home"], df["ml_away"])
     from_spread = spread_model.predict(df["home_spread"])
     has_ml = df["ml_home"].notna() & df["ml_away"].notna()
+    df["p_home_spread"] = from_spread  # same method every season, for like-for-like comparison
     df["p_home_market"] = np.where(has_ml, from_ml, from_spread)
     df["p_source"] = np.where(has_ml, "moneyline",
                               np.where(df["home_spread"].notna(), "spread_model", None))
@@ -115,19 +116,23 @@ def print_report(season: str, report: MatchReport, df: pd.DataFrame, spread_mode
           "  (always predict the home win rate)")
 
 
+def build_season(season: str, refresh: bool = False):
+    """Games joined to lines, with market probabilities. Returns (frame, report, spread model)."""
+    odds_path = download_odds()
+    games = fetch_games(season, refresh=refresh)
+    odds = load_odds(season, odds_path)
+    merged, report = join_games_odds(games, odds)
+    spread_model = fit_spread_model(read_odds_csv(odds_path), before_season=season_end_year(season))
+    return add_market_probs(merged, spread_model), report, spread_model
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--season", default="2024-25")
     ap.add_argument("--refresh", action="store_true", help="re-pull games from nba_api")
     args = ap.parse_args(argv)
 
-    odds_path = download_odds()
-    games = fetch_games(args.season, refresh=args.refresh)
-    odds = load_odds(args.season, odds_path)
-    merged, report = join_games_odds(games, odds)
-
-    spread_model = fit_spread_model(read_odds_csv(odds_path), before_season=season_end_year(args.season))
-    merged = add_market_probs(merged, spread_model)
+    merged, report, spread_model = build_season(args.season, refresh=args.refresh)
     print_report(args.season, report, merged, spread_model)
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)

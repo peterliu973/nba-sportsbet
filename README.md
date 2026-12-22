@@ -7,8 +7,8 @@ What's the chance the home team wins tonight? This project builds that number fo
 | Step | What | State |
 |---|---|---|
 | 1 | Games + betting lines in one table | **done** (2024-25) |
-| 2 | Elo ratings + logistic regression (rest days, home court) | **done**: 0.6046 log loss vs. market 0.5823 |
-| 3 | Backtest: train on older seasons, test on a newer one; log loss + calibration | started (one held-out season) |
+| 2 | Elo ratings + logistic regression (rest days, home court) | **done** |
+| 3 | Backtest: train on older seasons, test on a newer one; log loss + calibration | **done**: 13 seasons, 0.020 behind the market |
 | 4 | Convert probabilities to American odds with vig; compare to market lines | planned |
 | 5 | LLM injury agent; measure whether it improves the model | planned |
 | — | Web page: my line vs. the market line, per game | planned |
@@ -35,30 +35,59 @@ The market's 0.582 is the number to beat in step 3.
 - **Lines** come from the Kaggle dataset [NBA Betting Data](https://www.kaggle.com/datasets/cviaxmiwnptr/nba-betting-data-october-2007-to-june-2024) (2007–2026; the 2023-25 lines are sourced from ESPN). The dataset doesn't say whether these are opening or closing lines.
 - **There are no moneylines after January 2023.** For 2023-24 onward the dataset has only spreads and totals. So the market win probability for 2024-25 comes from the spread: `P(home) = sigmoid(a + b · home_spread)`. The coefficients are fit on 19,807 games from 2008–2023 that have both a spread and moneylines, using the no-vig moneyline probability as the target, so the market's own prices set the mapping and the target season never enters the fit. Current fit: `a = +0.006, b = -0.150`, so a 7-point home favorite comes out at about 74%.
 
-## Step 2 result: Elo + logistic regression
+## Step 2: Elo + logistic regression
 
 `python -m nbabet.baseline --test 2024-25`
 
-- **Seasons:** 2014-15 only warms up the ratings. 2015-16 through 2023-24 (10,749 games) are for tuning and fitting. 2024-25 is held out and scored once.
-- **Elo:** each game gets the ratings from before tip-off. Updates are scaled by margin of victory, and ratings regress toward 1500 between seasons. A grid search on training-season log loss picked K = 15, home advantage = 50 Elo points, and carryover = 0.75, all inside the grid.
-- **Logistic regression:** inputs are the Elo gap (without the home bonus), home court, a back-to-back flag for each team, and the rest-day difference. It is fit two ways, on all training seasons and on the last three only.
+- **Elo:** each game gets the ratings from before tip-off. Updates are scaled by margin of victory, ratings regress toward 1500 between seasons, and neutral sites get no home bonus. K, home advantage and carryover are picked by grid search on training-season log loss. With 2008-09 to 2023-24 as training seasons, the search picks K = 20, home advantage = 75 Elo points and carryover = 0.75, all inside the grid.
+- **Logistic regression:** inputs are the Elo gap (without the home bonus), home court, a back-to-back flag for each team, and the rest-day difference. It is fit two ways: on all training seasons ("all") and on the last three only ("recent").
+- **Rest matters.** The away team playing the second night of a back-to-back adds about +0.26 to +0.28 to the home team's log-odds. The home team on a back-to-back costs it -0.19 to -0.32.
+- **Neutral sites:** `nba_api` doesn't flag the 2020 Orlando bubble games, so they are marked neutral by date (from 2020-07-30).
 
 | 2024-25 (held out) | Log loss | Brier | Accuracy |
 |---|---|---|---|
 | Always predict the recent home win rate (55.6%) | 0.6896 | 0.2482 | 54.4% |
-| Elo alone | 0.6102 | 0.2115 | 66.8% |
-| Elo + logistic regression (all training seasons) | 0.6065 | 0.2100 | 67.0% |
-| **Elo + logistic regression (last 3 seasons)** | **0.6046** | **0.2091** | **67.0%** |
+| Elo alone | 0.6137 | 0.2130 | 66.7% |
+| Elo + logistic regression (all) | 0.6063 | 0.2099 | 66.8% |
+| **Elo + logistic regression (recent)** | **0.6036** | **0.2087** | **67.2%** |
 | Market (from the spread) | 0.5823 | 0.1995 | 69.4% |
 
-What the numbers say:
+## Step 3: walk-forward backtest, 13 seasons
 
-- **The baseline is 0.022 log loss behind the market.** It's well calibrated: games it priced at 60–70% went to the home team 68% of the time. The gap is information Elo doesn't have, mostly injuries, rest decisions and trades. Step 5 targets that.
-- **Rest matters.** The away team playing the second night of a back-to-back adds about +0.27 to +0.31 to the home team's log-odds. The home team on a back-to-back costs it -0.16 to -0.32.
-- **Home court has shrunk.** Home teams won about 58–59% before 2020 and about 54% since. A regression trained only on the last three seasons beats one trained on all nine, mainly because its home-court effect is smaller.
-- **Neutral sites:** `nba_api` doesn't flag the 2020 Orlando bubble games, so they are marked neutral by date (from 2020-07-30).
+`python -m nbabet.backtest` (about 15 s)
 
-Predictions for every test game: `data/processed/predictions_2024-25.csv`.
+For each test season from 2012-13 to 2024-25, the Elo settings are picked and the regression is fit using **only earlier seasons**. 2007-08 is warm-up only. The test season is then scored once against that season's market. A test in `tests/test_backtest.py` flips every result in the test season and checks that the chosen settings and the opening-day predictions don't move. I also checked that the test fails when a leak is deliberately added.
+
+| Season | Elo | Elo+LR (all) | Elo+LR (recent) | Market | Gap to market |
+|---|---|---|---|---|---|
+| 2012-13 | 0.5911 | 0.5903 | 0.5908 | 0.5789 | +0.012 |
+| 2013-14 | 0.6051 | 0.6028 | 0.6030 | 0.5850 | +0.018 |
+| 2014-15 | 0.5974 | 0.6000 | 0.5994 | 0.5733 | +0.026 |
+| 2015-16 | 0.5831 | 0.5820 | 0.5824 | 0.5712 | +0.011 |
+| 2016-17 | 0.6248 | 0.6233 | 0.6236 | 0.6115 | +0.012 |
+| 2017-18 | 0.6159 | 0.6143 | 0.6147 | 0.5923 | +0.022 |
+| 2018-19 | 0.6142 | 0.6120 | 0.6115 | 0.5930 | +0.019 |
+| 2019-20 | 0.6287 | 0.6268 | 0.6259 | 0.6115 | +0.014 |
+| 2020-21 | 0.6493 | 0.6460 | 0.6421 | 0.6165 | +0.026 |
+| 2021-22 | 0.6387 | 0.6331 | 0.6327 | 0.6047 | +0.028 |
+| 2022-23 | 0.6480 | 0.6444 | 0.6453 | 0.6243 | +0.021 |
+| 2023-24 | 0.6164 | 0.6099 | 0.6092 | 0.5813 | +0.028 |
+| 2024-25 | 0.6137 | 0.6063 | 0.6036 | 0.5823 | +0.021 |
+| **Pooled (15,668 games)** | **0.6170** | **0.6143** | **0.6138** | **0.5939** | **+0.020** |
+
+Always predicting the home win rate scores 0.6828 pooled. The market column uses no-vig moneylines through January 2023 and the spread after that.
+
+What it shows:
+
+- **The baseline is consistently behind the market, never ahead.** The gap ranges from 0.011 to 0.028. A model that beat the market in some season with no new information would point to a bug, not an edge.
+- **The gap has widened since 2020.** It averaged 0.017 for 2012-13 to 2019-20 and 0.025 for 2020-21 to 2024-25. My guess is that rest decisions and late injury news now matter more, and Elo can't see either. Step 5 tests that guess.
+- **The regression helps a little but reliably.** It beats raw Elo in 12 of 13 seasons, worth about 0.003 pooled.
+- **The recent window helps only in recent seasons.** Overall it's close to a tie with the all-seasons fit (7 of 13 seasons, 0.6138 vs. 0.6143 pooled). But it wins 6 of the last 7 seasons, which fits home court shrinking: home teams won 57–61% of games in every season before 2020, and about 54% in four of the five full seasons since (2022-23 was the exception, at 58%).
+- **Both are well calibrated.** Pooled across all 13 seasons, every probability bucket of the baseline is within 2 points of the actual home win rate.
+- **The spread-based benchmark is a fair stand-in.** On 12,631 games that have both kinds of line, the spread-derived market scores 0.5976 and the moneyline 0.5957. So the 2023-25 benchmark is only about 0.002 easier than a true moneyline would be.
+- **Data quality:** all 21,578 games from 2007-08 to 2024-25 match their betting line exactly on date and teams. 10 games have different final scores in the two sources, all typos on the Kaggle side (one is listed as a 95–95 tie). The winner agrees in every one, and `nba_api` scores are used as the truth.
+
+Outputs: `data/processed/backtest_predictions.csv` (every test game) and `backtest_by_season.csv`.
 
 ## Setup
 
@@ -68,6 +97,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m nbabet.build_dataset --season 2024-25
 python -m nbabet.baseline --test 2024-25
+python -m nbabet.backtest
 pytest
 ```
 
@@ -79,15 +109,16 @@ Output: `data/processed/games_odds_2024-25.csv` (not committed). Columns: `game_
 
 ```
 nbabet/
-  teams.py          Kaggle team codes -> NBA tricodes (unknown codes raise)
+  teams.py          Kaggle codes and old nba_api codes (NJN, SEA...) -> franchise tricodes
   games.py          nba_api pull (cached), one row per game
   odds.py           Kaggle download + normalization to the home side
   market.py         American odds <-> probability, spread model, log loss / Brier
   build_dataset.py  join, match report, market benchmark
   elo.py            leak-free pre-game Elo ratings
   features.py       rest days, back-to-backs, bubble neutral sites
-  baseline.py       Elo tuning, logistic regression, held-out evaluation
-tests/              team map, pivot, join, odds conversion, Elo leakage, rest days
+  baseline.py       Elo tuning, logistic regression, one held-out season
+  backtest.py       walk-forward backtest over many seasons
+tests/              team map, pivot, join, odds conversion, Elo + backtest leakage, rest days
 web/                future model-vs-market page
 ```
 

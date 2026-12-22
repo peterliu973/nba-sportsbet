@@ -19,6 +19,19 @@ KAGGLE_TO_NBA = {
 }
 
 
+# nba_api reports the abbreviation a team used at the time. Map relocated or
+# renamed teams to the current franchise so Elo ratings carry through the move.
+NBA_RENAMES = {"NJN": "BKN", "NOH": "NOP", "NOK": "NOP", "SEA": "OKC"}
+
+
+def to_franchise(abbr: str) -> str:
+    """Historical nba_api abbreviation -> current franchise tricode."""
+    code = NBA_RENAMES.get(abbr, abbr)
+    if code not in NBA_TEAMS:
+        raise ValueError(f"Unknown NBA abbreviation: {abbr!r}")
+    return code
+
+
 def to_nba(code: str) -> str:
     """Map a Kaggle team code to an NBA tricode. Raises on unknown codes so a
     bad mapping fails loudly instead of silently dropping games."""
