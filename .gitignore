@@ -7,4 +7,3 @@ data/processed/
 kaggle.json
 access_token
 .env
-web/data.js

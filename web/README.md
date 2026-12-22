@@ -32,4 +32,4 @@ The page uses only relative paths, so GitHub Pages can serve it as is. Use Setti
 
 Team names and logos are NBA trademarks. The page links to the logos rather than copying them, and its footer says the project isn't affiliated with the NBA. That's the usual setup for a fan or portfolio project, but it's your call before you make the page public.
 
-`web/data.js` is gitignored for now. The page needs it committed before it can work on Pages, but it contains betting lines derived from the Kaggle dataset, so check that dataset's license first.
+`web/data.js` is committed so the page works on Pages without running the pipeline. It contains betting lines derived from the Kaggle "NBA Betting Data" dataset, credited in the page footer. Re-run `python -m nbabet.export_web` and commit it again after the model changes.
