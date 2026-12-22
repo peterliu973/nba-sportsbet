@@ -80,4 +80,19 @@ def fetch_games(season: str, refresh: bool = False, cache_dir: Path = RAW_DIR) -
         raw = _fetch_raw(season)
         cache.parent.mkdir(parents=True, exist_ok=True)
         raw.to_csv(cache, index=False)
-    return pivot_games(raw)
+        time.sleep(1)  # be polite to stats.nba.com between uncached pulls
+    games = pivot_games(raw)
+    games.insert(1, "season", season)
+    return games
+
+
+def season_label(start_year: int) -> str:
+    """2024 -> '2024-25'."""
+    return f"{start_year}-{(start_year + 1) % 100:02d}"
+
+
+def fetch_seasons(first: str, last: str, refresh: bool = False) -> pd.DataFrame:
+    """All regular-season games from season `first` through `last`, date-ordered."""
+    start, end = int(first[:4]), int(last[:4])
+    frames = [fetch_games(season_label(y), refresh=refresh) for y in range(start, end + 1)]
+    return pd.concat(frames, ignore_index=True).sort_values(["date", "game_id"]).reset_index(drop=True)
