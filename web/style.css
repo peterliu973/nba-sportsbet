@@ -74,6 +74,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 button, select, input { font: inherit; }
@@ -230,6 +231,9 @@ h2 {
 .key-line { width: 16px; height: 2px; border-radius: 1px; }
 .key-line.s1 { background: var(--series-1); }
 .key-line.s2 { background: var(--series-2); }
+/* The model without injuries is a reference, not a third series: dashed, neutral ink. */
+.key-dash { width: 16px; height: 0; border-top: 2px dashed var(--text-secondary); }
+.series-line.s0-stroke { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .key-ref { width: 16px; border-top: 1.5px dashed var(--text-secondary); }
 
 .chart { position: relative; width: 100%; }
@@ -337,3 +341,14 @@ summary { color: var(--text-secondary); cursor: pointer; font-size: 13px; }
 @media (forced-colors: active) {
   .key-line.s1, .key-line.s2, .tt-key, .tile::before { background: CanvasText; }
 }
+
+/* ---------- injury report cells ---------- */
+.missing { font-size: 12px; line-height: 1.45; min-width: 170px; }
+.missing .side { display: block; }
+.missing .abbr { color: var(--text-secondary); font-weight: 600; margin-right: 4px; }
+.missing .who { white-space: nowrap; }
+.missing .st {
+  display: inline-block; margin-left: 3px; padding: 0 3px; border-radius: 3px; font-size: 10px; font-weight: 700;
+  color: var(--text-secondary); border: 1px solid var(--border); line-height: 13px; vertical-align: 1px;
+}
+.missing .more { color: var(--text-secondary); white-space: nowrap; }

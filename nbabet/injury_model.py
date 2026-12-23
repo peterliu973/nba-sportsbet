@@ -31,6 +31,8 @@ from nbabet.players import (STATUS_ORDER, attach_contributions, contributions, f
 
 INJ_FIRST, TEST_FIRST, TEST_LAST = 2019, 2020, 2024
 ELO_FIRST = 2007  # warm-up season of the main backtest
+# Column names in injury_predictions.csv. p_injury is the model used for lines and the page.
+OUTPUT_NAMES = {"base": "p_base", "+inj value": "p_injury", "+inj minutes": "p_injury_minutes"}
 VARIANTS = {
     "base": [],
     "+inj value": ["inj_value"],
@@ -109,7 +111,7 @@ def main() -> None:
     print(f"report found before tip for {covers['report'].notna().mean():.1%} of games; "
           f"{len(nys)} games had a team not yet submitted at that time")
 
-    folds, coefs, all_weights = [], [], {}
+    folds, coefs, all_weights, listed = [], [], {}, []
     for year in range(TEST_FIRST, TEST_LAST + 1):
         test_season = season_label(year)
         elo_train = seasons(ELO_FIRST + 1, year - 1)
@@ -124,6 +126,12 @@ def main() -> None:
         weights = status_weights(rows[rows["season"].isin(inj_train)], logs)
         all_weights[test_season] = weights
         frame = frame.merge(game_features(frame, rows, weights), on="game_id", how="left")
+
+        # Who each test game was missing, with this fold's status weights (for the web page).
+        tr = rows[(rows["season"] == test_season) & (rows["status"] != "NOT YET SUBMITTED")].copy()
+        tr["p_sit"] = tr["status"].map(weights).fillna(0.0)
+        tr["missing"] = tr["p_sit"] * tr["value"]
+        listed.append(tr)
 
         train = frame[frame["season"].isin(inj_train)]
         test = frame[frame["season"] == test_season].copy()
@@ -172,8 +180,14 @@ def main() -> None:
     out = PROCESSED_DIR / "injury_predictions.csv"
     keep = ["game_id", "season", "date", "home", "away", "home_win", "home_missing_value", "away_missing_value",
             "home_missing_minutes", "away_missing_minutes", "inj_value", "inj_minutes", *VARIANTS, "p_home_market"]
-    preds[keep].to_csv(out, index=False, date_format="%Y-%m-%d")
-    print(f"\nwrote {out.name} to data/processed/")
+    preds[keep].rename(columns=OUTPUT_NAMES).to_csv(out, index=False, date_format="%Y-%m-%d")
+
+    names = logs.drop_duplicates("player_id", keep="last").set_index("player_id")["player_name"]
+    players_out = pd.concat(listed, ignore_index=True)
+    players_out["name"] = players_out["player_id"].map(names).fillna(players_out["player"])
+    players_out = players_out[["game_id", "team_code", "name", "status", "value", "p_sit", "missing"]]
+    players_out.to_csv(PROCESSED_DIR / "injury_players.csv", index=False)
+    print(f"\nwrote {out.name}, injury_players.csv to data/processed/")
 
 
 if __name__ == "__main__":

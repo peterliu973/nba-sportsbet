@@ -184,7 +184,20 @@ The NBA publishes an injury report PDF three times a day through 2020-21 and hou
 - **The size is sensible.** The coefficient is about −0.18 per 10 Game Score points. Losing a player like Jokić (about 26) moves a 60% home favorite to roughly 49%.
 - Valuing players by minutes instead of Game Score helps a little less (0.0079).
 
-Output: `data/processed/injuries_<season>.csv` (each game's report lines) and `data/processed/injury_predictions.csv`. Next: grade the parser against about 50 hand-checked reports, and compare Claude's extraction on the same ones.
+**Lines.** `python -m nbabet.lines --model injury` turns the injury-aware probabilities into spreads and moneylines, the same way as in step 4. On the same 5,998 games:
+
+| | Without injuries | With injuries |
+|---|---|---|
+| Average distance from the market spread | 2.95 pts | **2.39 pts** |
+| Within 3 points of the market | 59% | **69%** |
+| Error predicting the final margin (RMSE) | 13.93 | **13.71** (market 13.36) |
+| Betting my side at −110 when we disagree | 49.4% won, −5.6% per bet | 49.5% won, −5.4% per bet |
+
+The lines move most of the way toward the market's, but betting the remaining disagreements still just loses the vig. The market already knows everything in the report, and more.
+
+**Web page.** The page now opens on the injury-report model (2020-21 on), with a switch back to the base model and all 13 seasons. The season chart adds the base model as a dashed line, a tile shows the log loss saved, and the games table lists the key players out for each side.
+
+Output: `data/processed/injuries_<season>.csv` (each game's report lines), `injury_predictions.csv`, `injury_players.csv` and `lines_injury.csv`. Next: grade the parser against about 50 hand-checked reports, and compare Claude's extraction on the same ones.
 
 ## Setup
 
@@ -196,9 +209,10 @@ python -m nbabet.build_dataset --season 2024-25
 python -m nbabet.baseline --test 2024-25
 python -m nbabet.backtest
 python -m nbabet.lines
-python -m nbabet.export_web   # then open web/index.html
 python -m nbabet.injuries --season 2019-20 --season 2020-21 --season 2021-22 --season 2022-23 --season 2023-24 --season 2024-25
 python -m nbabet.injury_model
+python -m nbabet.lines --model injury
+python -m nbabet.export_web   # then open web/index.html
 pytest
 ```
 

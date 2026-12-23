@@ -24,17 +24,36 @@
     const g = {};
     DATA.columns.forEach((c, i) => { g[c] = row[i]; });
     g.homeWin = g.margin > 0 ? 1 : 0;
-    g.gap = g.mkt_spread == null ? null : g.my_spread - g.mkt_spread; // < 0: I like home more
+    g.base = { p: g.p_model, spread: g.my_spread, mlh: g.my_ml_home, mla: g.my_ml_away };
+    g.inj = g.p_inj == null ? null : { p: g.p_inj, spread: g.my_spread_inj, mlh: g.my_ml_home_inj, mla: g.my_ml_away_inj };
+    g.p_base = g.base.p;
     return g;
   });
   const teams = [...new Set(games.flatMap((g) => [g.home, g.away]))].sort();
+  const PLAYERS = DATA.players || [];
+  const INJ_SEASONS = DATA.seasons.filter((s) => games.some((g) => g.season === s && g.inj));
+  const HAS_INJ = INJ_SEASONS.length > 0;
 
   const state = { season: DATA.seasons[DATA.seasons.length - 1], team: "all", games: "all",
-                  sortKey: "date", sortDir: -1, page: 0 };
+                  model: HAS_INJ ? "inj" : "base", sortKey: "date", sortDir: -1, page: 0 };
   const params = new URLSearchParams(window.location.search);
   if (params.get("season") === "all" || DATA.seasons.includes(params.get("season"))) state.season = params.get("season");
   if (teams.includes(params.get("team"))) state.team = params.get("team");
   if (["all", "disagree", "final", "b2b"].includes(params.get("games"))) state.games = params.get("games");
+  if (HAS_INJ && ["inj", "base"].includes(params.get("model"))) state.model = params.get("model");
+  else if (state.season !== "all" && !INJ_SEASONS.includes(state.season)) state.model = "base"; // older season linked
+  if (state.model === "inj" && state.season !== "all" && !INJ_SEASONS.includes(state.season)) state.season = INJ_SEASONS[INJ_SEASONS.length - 1];
+
+  // The page shows one model at a time; both are kept on each game.
+  function applyModel() {
+    for (const g of games) {
+      const m = state.model === "inj" && g.inj ? g.inj : g.base;
+      g.p_model = m.p; g.my_spread = m.spread; g.my_ml_home = m.mlh; g.my_ml_away = m.mla;
+      g.gap = g.mkt_spread == null ? null : g.my_spread - g.mkt_spread; // < 0: I like home more
+    }
+  }
+  const injMode = () => state.model === "inj";
+  const shownSeasons = () => (injMode() ? INJ_SEASONS : DATA.seasons);
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
@@ -53,7 +72,7 @@
     return r === 0 ? "PK" : signed(r, 1);
   };
   const fmtML = (x) => (x == null ? "—" : x > 0 ? "+" + Math.round(x) : "−" + Math.abs(Math.round(x)));
-  const seasonRange = () => `${DATA.seasons[0].slice(0, 4)}–${DATA.seasons[DATA.seasons.length - 1].slice(0, 2)}${DATA.seasons[DATA.seasons.length - 1].slice(5)}`;
+  const seasonRange = () => { const ss = shownSeasons(); const last = ss[ss.length - 1]; return `${ss[0].slice(0, 4)}–${last.slice(0, 2)}${last.slice(5)}`; };
 
   function logLoss(gs, key) {
     if (!gs.length) return null;
@@ -213,7 +232,7 @@
 
   // ---------- controls ----------
   function syncUrl() {
-    const q = new URLSearchParams({ season: state.season, team: state.team, games: state.games });
+    const q = new URLSearchParams({ model: state.model, season: state.season, team: state.team, games: state.games });
     try { history.replaceState(null, "", "?" + q.toString()); } catch (e) { /* some file:// setups refuse */ }
   }
   function setState(patch) {
@@ -223,12 +242,23 @@
   }
 
   const seasonSel = $("f-season");
-  seasonSel.replaceChildren(...[["all", "All seasons"], ...DATA.seasons.slice().reverse().map((s) => [s, s])].map(([v, l]) => {
-    const o = el("option", { value: v }, l);
-    if (v === state.season) o.selected = true;
-    return o;
-  }));
+  function fillSeasons() {
+    seasonSel.replaceChildren(...[["all", "All seasons"], ...shownSeasons().slice().reverse().map((s) => [s, s])].map(([v, l]) => {
+      const o = el("option", { value: v }, l);
+      if (v === state.season) o.selected = true;
+      return o;
+    }));
+  }
   seasonSel.addEventListener("change", (e) => setState({ season: e.target.value }));
+
+  const modelSeg = $("f-model");
+  if (!HAS_INJ) $("model-control").hidden = true;
+  modelSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const model = b.dataset.value;
+    const season = model === "inj" && state.season !== "all" && !INJ_SEASONS.includes(state.season)
+      ? INJ_SEASONS[INJ_SEASONS.length - 1] : state.season;
+    setState({ model, season });
+  }));
 
   const seg = $("f-games");
   seg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => setState({ games: b.dataset.value })));
@@ -249,7 +279,9 @@
   $("all-teams").addEventListener("click", () => setState({ team: "all" }));
 
   function syncControls() {
+    fillSeasons();
     seasonSel.value = state.season;
+    modelSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === state.model)));
     seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === state.games)));
     for (const [t, b] of Object.entries(teamButtons)) b.setAttribute("aria-pressed", String(t === state.team));
     $("all-teams").setAttribute("aria-pressed", String(state.team === "all"));
@@ -267,7 +299,7 @@
 
   function sliceAllSeasons() {
     const f = gameFilters[state.games];
-    return games.filter((g) => (state.team === "all" || g.home === state.team || g.away === state.team) && f(g));
+    return games.filter((g) => (!injMode() || g.inj) && (state.team === "all" || g.home === state.team || g.away === state.team) && f(g));
   }
   function currentSlice() {
     const all = sliceAllSeasons();
@@ -276,16 +308,19 @@
 
   // ---------- hero ----------
   function renderHero(slice) {
-    const seasonText = state.season === "all" ? `${DATA.seasons.length} seasons, ${seasonRange()}` : state.season;
+    const seasonText = state.season === "all" ? `${shownSeasons().length} seasons, ${seasonRange()}` : state.season;
     const logoBox = $("hero-logo");
     logoBox.replaceChildren();
     if (state.team === "all") {
       $("hero-eyebrow").textContent = `NBA lines backtest · ${seasonText}`;
       $("hero-title").textContent = "Model vs. Market";
-      $("hero-sub").textContent = "Home-win probabilities from an Elo + logistic regression model, refit each season on earlier seasons only, turned into point spreads and moneylines and set next to the real lines.";
+      $("hero-sub").textContent = (injMode()
+        ? "Home-win probabilities from Elo, rest days and the NBA's official injury report, "
+        : "Home-win probabilities from an Elo + logistic regression model, ") +
+        "refit each season on earlier seasons only, turned into point spreads and moneylines and set next to the real lines.";
     } else {
       logoBox.append(logo(state.team));
-      const teamGames = games.filter((g) => (g.home === state.team || g.away === state.team) &&
+      const teamGames = games.filter((g) => (!injMode() || g.inj) && (g.home === state.team || g.away === state.team) &&
                                             (state.season === "all" || g.season === state.season));
       const r = record(teamGames, state.team);
       $("hero-eyebrow").textContent = `${seasonText} · ${r.w}–${r.l}`;
@@ -311,13 +346,20 @@
     const llMe = logLoss(slice, "p_model"), llMkt = logLoss(slice, "p_market");
     const pk = picks(slice);
     const decided = pk.wins + pk.losses;
+    const extra = [];
+    if (injMode()) {
+      const llBase = logLoss(slice, "p_base");
+      extra.push(tile("Injury report gain", llMe == null ? "—" : signed(llBase - llMe, 4),
+                      "Log loss saved vs. my model without it"));
+    }
     $("tiles").replaceChildren(
-      tile("Games", fmtInt(slice.length), state.season === "all" ? "All test seasons" : state.season),
+      tile("Games", fmtInt(slice.length), state.season === "all" ? (injMode() ? "2020-21 on (injury reports)" : "All test seasons") : state.season),
       tile("My log loss", fmtLL(llMe), "Lower is better"),
       tile("Market log loss", fmtLL(llMkt), "No-vig moneyline, or from the spread"),
       tile("Gap to market", llMe == null ? "—" : signed(llMe - llMkt, 4), "Positive means the market did better"),
       tile("My side vs. the spread", decided ? fmtPct(pk.wins / decided) : "—",
            decided ? `${fmtInt(pk.bets)} picks; ${fmtPct(BREAK_EVEN)} breaks even at −110` : "No disagreements"),
+      ...extra,
     );
   }
 
@@ -326,11 +368,13 @@
     const host = $("season-chart");
     const W = 640, H = 290, m = { l: 52, r: 112, t: 14, b: 34 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const rows = DATA.seasons.map((s) => {
+    const rows = shownSeasons().map((s) => {
       const gs = all.filter((g) => g.season === s);
-      return { season: s, n: gs.length, me: logLoss(gs, "p_model"), mkt: logLoss(gs, "p_market") };
+      return { season: s, n: gs.length, me: logLoss(gs, "p_model"), mkt: logLoss(gs, "p_market"),
+               base: injMode() ? logLoss(gs, "p_base") : null };
     });
-    const vals = rows.flatMap((r) => [r.me, r.mkt]).filter((v) => v != null);
+    $("legend-base").hidden = !injMode();
+    const vals = rows.flatMap((r) => [r.me, r.mkt, r.base]).filter((v) => v != null);
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
     host.replaceChildren(svg);
     renderSeasonTable(rows);
@@ -358,6 +402,15 @@
     rows.forEach((r, i) => svg.append(svgEl("text", { class: "tick", x: x(i), y: m.t + ph + 18, "text-anchor": "middle" }, r.season.slice(2))));
 
     const series = [{ key: "me", cls: "s1", name: "My model" }, { key: "mkt", cls: "s2", name: "Market" }];
+    if (injMode()) {  // reference: drawn first so the two series sit on top; no dots
+      let d = "", pen = false;
+      rows.forEach((r, i) => {
+        if (r.base == null) { pen = false; return; }
+        d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(r.base).toFixed(1);
+        pen = true;
+      });
+      svg.append(svgEl("path", { class: "series-line s0-stroke", d }));
+    }
     const dots = {};
     for (const s of series) {
       let d = "", pen = false;
@@ -401,6 +454,7 @@
       const lines = r.n
         ? [{ series: "s1", value: fmtLL(r.me), label: "My model" },
            { series: "s2", value: fmtLL(r.mkt), label: "Market" },
+           ...(injMode() ? [{ value: fmtLL(r.base), label: "Without injury report" }] : []),
            { value: signed(r.me - r.mkt, 4), label: "Gap" },
            { value: fmtInt(r.n), label: "Games" }]
         : [{ value: "—", label: "No games" }];
@@ -441,12 +495,14 @@
   function renderSeasonTable(rows) {
     const t = $("season-table");
     t.replaceChildren();
-    tableHead(t, [["Season"], ["Games", 1], ["My log loss", 1], ["Market", 1], ["Gap", 1]]);
+    tableHead(t, [["Season"], ["Games", 1], ["My log loss", 1], ...(injMode() ? [["Without injury report", 1]] : []),
+                  ["Market", 1], ["Gap", 1]]);
     const body = el("tbody");
     for (const r of rows) {
       const tr = el("tr");
-      tr.append(el("td", {}, r.season), el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, fmtLL(r.me)),
-                el("td", { class: "num" }, fmtLL(r.mkt)), el("td", { class: "num" }, r.n ? signed(r.me - r.mkt, 4) : "—"));
+      tr.append(el("td", {}, r.season), el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, fmtLL(r.me)));
+      if (injMode()) tr.append(el("td", { class: "num" }, fmtLL(r.base)));
+      tr.append(el("td", { class: "num" }, fmtLL(r.mkt)), el("td", { class: "num" }, r.n ? signed(r.me - r.mkt, 4) : "—"));
       body.append(tr);
     }
     t.append(body);
@@ -554,6 +610,10 @@
       ["Market favorite by 10.5+", (g) => g.mkt_spread != null && Math.abs(g.mkt_spread) >= 10.5],
       ["All selected games", () => true],
     ];
+    if (slice.some((g) => g.home_missing != null)) {   // injury reports exist from 2020-21 on
+      groups.splice(groups.length - 1, 0, ["A team missing 10+ Game Score (injury report)",
+                                           (g) => g.home_missing >= 10 || g.away_missing >= 10]);
+    }
     const t = $("miss-table");
     t.replaceChildren();
     tableHead(t, [["Situation"], ["Games", 1], ["Avg distance from market", 1], ["My error", 1], ["Market error", 1], ["Gap", 1]]);
@@ -577,7 +637,35 @@
     p: (a, b) => a.p_model - b.p_model,
     gap: (a, b) => Math.abs(a.gap ?? 0) - Math.abs(b.gap ?? 0),
     margin: (a, b) => a.margin - b.margin,
+    missing: (a, b) => ((a.home_missing ?? 0) + (a.away_missing ?? 0)) - ((b.home_missing ?? 0) + (b.away_missing ?? 0)),
   };
+
+  const STATUS = { O: "Out", D: "Doubtful", Q: "Questionable", P: "Probable", A: "Available" };
+  const shortName = (name) => { const w = name.split(" "); return w.length > 1 ? w.slice(1).join(" ") : name; };
+  function missingCell(g) {
+    const td = el("td", { class: "missing" });
+    if (!g.out) { td.textContent = g.home_missing == null ? "—" : "No key absences"; return td; }
+    [[g.away, g.out[1]], [g.home, g.out[0]]].forEach(([abbr, list]) => {
+      if (!list.length) return;
+      const line = el("span", { class: "side" });
+      line.append(el("span", { class: "abbr" }, abbr));
+      const shown = list.slice(0, 2);
+      shown.forEach(([idx, st, value], i) => {
+        const name = PLAYERS[idx] || "?";
+        const who = el("span", { class: "who", title: `${name}: ${STATUS[st] || st}; ${value.toFixed(1)} Game Score per game over the team's last 20` },
+                       shortName(name));
+        if (st !== "O") who.append(el("span", { class: "st" }, st));   // Out is the default: unmarked
+        line.append(who);
+        if (i < shown.length - 1) line.append(document.createTextNode(", "));
+      });
+      if (list.length > shown.length) {
+        line.append(el("span", { class: "more", title: list.slice(2).map(([idx, st]) => `${PLAYERS[idx]} (${STATUS[st]})`).join(", ") },
+                       ` +${list.length - shown.length}`));
+      }
+      td.append(line);
+    });
+    return td;
+  }
 
   function matchupCell(g) {
     const box = el("span", { class: "matchup" });
@@ -611,10 +699,12 @@
 
     const t = $("games-table");
     t.replaceChildren();
+    // The odds data has no moneylines after January 2023: drop that column when it would be all dashes.
+    const showMktML = rows.some((g) => g.mkt_ml_home != null);
     const cols = [
       ["Date", "date"], ["Matchup"], ["My home win %", "p", 1], ["My spread", null, 1], ["Market spread", null, 1],
-      ["Difference", "gap", 1], ["My moneyline", null, 1], ["Market moneyline", null, 1],
-      ["Result", "margin"], ["Closer"], ["Notes"],
+      ["Difference", "gap", 1], ["My moneyline", null, 1], ...(showMktML ? [["Market moneyline", null, 1]] : []),
+      ["Result", "margin"], ["Closer"], ["Key players out", "missing"], ["Notes"],
     ];
     const head = el("tr");
     for (const [label, key, num] of cols) {
@@ -666,9 +756,10 @@
         el("td", { class: "num" }, fmtSpread(g.mkt_spread)),
         el("td", { class: "num" }, g.gap == null ? "—" : signed(g.gap, 1)),
         el("td", { class: "num" }, `${fmtML(g.my_ml_home)} / ${fmtML(g.my_ml_away)}`),
-        el("td", { class: "num" }, g.mkt_ml_home == null ? "—" : `${fmtML(g.mkt_ml_home)} / ${fmtML(g.mkt_ml_away)}`),
+        ...(showMktML ? [el("td", { class: "num" }, g.mkt_ml_home == null ? "—" : `${fmtML(g.mkt_ml_home)} / ${fmtML(g.mkt_ml_away)}`)] : []),
         resultCell(g),
         closer,
+        missingCell(g),
         notes,
       );
       body.append(tr);
@@ -696,6 +787,7 @@
 
   // ---------- page ----------
   function render() {
+    applyModel();
     const all = sliceAllSeasons();
     const slice = state.season === "all" ? all : all.filter((g) => g.season === state.season);
     syncControls();
@@ -717,7 +809,8 @@
   }
 
   $("footer").append(
-    el("p", {}, `Data generated ${DATA.generated}. ${fmtInt(games.length)} games, ${DATA.seasons[0]} to ${DATA.seasons[DATA.seasons.length - 1]}. Model: ${DATA.model}.`),
+    el("p", {}, `Data generated ${DATA.generated}. ${fmtInt(games.length)} games, ${DATA.seasons[0]} to ${DATA.seasons[DATA.seasons.length - 1]}. Model: ${DATA.model}.` +
+                (HAS_INJ ? ` With injury report: ${DATA.injury_model}. "Key players out" lists players the report had as out, doubtful or questionable whose expected loss (how often that status sits × the player's Game Score per game over his team's last 20 games) is at least 1.` : "")),
     el("p", {}, "Results from stats.nba.com via nba_api. Lines from the Kaggle \"NBA Betting Data\" set; it has moneylines only through January 2023, so later market probabilities come from the spread. Historical research, not betting advice."),
     el("p", {}, "Independent project, not affiliated with or endorsed by the NBA or its teams. Team names and logos are trademarks of their owners; logos load from the NBA's public CDN and are not stored in this repository."),
   );

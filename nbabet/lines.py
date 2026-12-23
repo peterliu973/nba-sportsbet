@@ -2,6 +2,8 @@
 
     python -m nbabet.lines
 
+    python -m nbabet.lines --model injury   # 2020-21 on, with the injury report feature
+
 Reads the walk-forward predictions from `python -m nbabet.backtest` and, for every
 test game, builds:
   - a fair moneyline (American odds, no margin) and a vigged one, using the market's
@@ -22,6 +24,7 @@ from nbabet.market import SpreadModel, american_to_prob, fit_spread_model
 from nbabet.odds import download_odds, read_odds_csv
 
 MODEL_COL = "p_lr_recent"  # Elo + logistic regression, recent-seasons window
+INJURY_COL = "p_injury"    # same plus the injury-report feature (nbabet.injury_model)
 SPREAD_JUICE = -110        # standard price on both sides of a spread
 
 
@@ -75,13 +78,13 @@ def ats_result(home_margin, home_spread) -> np.ndarray:
 
 # ---------- building the lines ----------
 
-def build_lines(preds: pd.DataFrame, raw_odds: pd.DataFrame) -> pd.DataFrame:
+def build_lines(preds: pd.DataFrame, raw_odds: pd.DataFrame, model_col: str = MODEL_COL) -> pd.DataFrame:
     rows = []
     for season, g in preds.groupby("season", sort=True):
         end_year = int(season[:4]) + 1
         spread_model = fit_spread_model(raw_odds, before_season=end_year)
         hold = market_hold(raw_odds, before_season=end_year)
-        p = g[MODEL_COL].to_numpy()
+        p = g[model_col].to_numpy()
         vig_home, vig_away = add_vig(p, hold)
         out = pd.DataFrame({
             "game_id": g["game_id"], "season": season, "date": g["date"],
@@ -234,9 +237,27 @@ def sample_card(df: pd.DataFrame, date: str | None = None) -> pd.DataFrame:
     })
 
 
+def compare_models(base: pd.DataFrame, injury: pd.DataFrame) -> None:
+    """Base vs. injury-aware lines on the same games."""
+    rows = {}
+    for name, df in (("base", base), ("with injury report", injury)):
+        r = spread_summary(df)
+        bets = spread_bets(df, thresholds=(0.5, 3)).set_index("min disagreement (pts)")
+        r["ATS win % (0.5+ pts)"] = bets.loc[0.5, "win %"]
+        r["ATS ROI (0.5+ pts)"] = bets.loc[0.5, "ROI"]
+        r["ATS win % (3+ pts)"] = bets.loc[3, "win %"]
+        r["bets (3+ pts)"] = bets.loc[3, "bets"]
+        rows[name] = r
+    print("=== base vs. injury-aware lines, same games ===")
+    print(pd.DataFrame(rows).to_string())
+    print()
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--card-date", help="date for the sample line card (default: last test date)")
+    ap.add_argument("--model", choices=["base", "injury"], default="base",
+                    help="base: Elo + rest, all test seasons; injury: plus the injury report (2020-21 on)")
     args = ap.parse_args(argv)
 
     preds_path = PROCESSED_DIR / "backtest_predictions.csv"
@@ -244,11 +265,21 @@ def main(argv=None) -> None:
         raise SystemExit("Run `python -m nbabet.backtest` first.")
     preds = pd.read_csv(preds_path, dtype={"game_id": str})
     raw_odds = read_odds_csv(download_odds())
-    lines = build_lines(preds, raw_odds)
-
     pd.set_option("display.width", 200)
     pd.set_option("display.float_format", lambda x: f"{x:.3f}")
-    print(f"model: {MODEL_COL} ({len(lines)} games, {lines['season'].min()}..{lines['season'].max()})")
+
+    model_col, out_name = MODEL_COL, "lines.csv"
+    if args.model == "injury":
+        inj_path = PROCESSED_DIR / "injury_predictions.csv"
+        if not inj_path.exists():
+            raise SystemExit("Run `python -m nbabet.injury_model` first.")
+        inj = pd.read_csv(inj_path, dtype={"game_id": str})[["game_id", INJURY_COL]]
+        preds = preds.merge(inj, on="game_id", how="inner", validate="one_to_one")
+        model_col, out_name = INJURY_COL, "lines_injury.csv"
+        compare_models(build_lines(preds, raw_odds, MODEL_COL), build_lines(preds, raw_odds, INJURY_COL))
+
+    lines = build_lines(preds, raw_odds, model_col)
+    print(f"model: {model_col} ({len(lines)} games, {lines['season'].min()}..{lines['season'].max()})")
 
     print("\n=== spread: my line vs. the market ===")
     print(pd.Series(spread_summary(lines)).to_string())
@@ -277,7 +308,7 @@ def main(argv=None) -> None:
     print(f"\n=== line card: {args.card_date or lines['date'].max()} ===")
     print(sample_card(lines, args.card_date).to_string(index=False))
 
-    out = PROCESSED_DIR / "lines.csv"
+    out = PROCESSED_DIR / out_name
     lines.to_csv(out, index=False)
     print(f"\nwrote data/processed/{out.name}")
 

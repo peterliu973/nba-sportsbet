@@ -35,6 +35,12 @@
 
     <main class="content">
       <section class="filters" aria-label="Filters">
+        <div class="season-select" id="model-control">Model
+          <div class="segmented" role="group" aria-label="Model" id="f-model">
+            <button type="button" data-value="inj">With injury report</button>
+            <button type="button" data-value="base">Without</button>
+          </div>
+        </div>
         <label class="season-select">Season
           <select id="f-season"></select>
         </label>
@@ -56,6 +62,7 @@
           <div class="legend" aria-hidden="true">
             <span><i class="key key-line s1"></i>My model</span>
             <span><i class="key key-line s2"></i>Market</span>
+            <span id="legend-base"><i class="key key-dash"></i>Without injury report</span>
           </div>
           <div class="chart" id="season-chart" tabindex="0" role="img"></div>
           <details>
@@ -90,7 +97,7 @@
         <div class="table-head">
           <div>
             <h2>Games</h2>
-            <p class="card-sub">Spreads are from the home team's side: −6.5 means the home team is favored by 6.5. Highlighted rows disagree with the market by 3+ points.</p>
+            <p class="card-sub">Spreads are from the home team's side: −6.5 means the home team is favored by 6.5. Highlighted rows disagree with the market by 3+ points. "Key players out" comes from the last injury report before tip-off (2020-21 on): players are out unless marked D (doubtful) or Q (questionable).</p>
           </div>
           <div class="pager" id="pager-top"></div>
         </div>
