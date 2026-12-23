@@ -10,7 +10,7 @@ What's the chance the home team wins tonight? This project builds that number fo
 | 2 | Elo ratings + logistic regression (rest days, home court) | **done** |
 | 3 | Backtest: train on older seasons, test on a newer one; log loss + calibration | **done**: 13 seasons, 0.020 behind the market |
 | 4 | Convert probabilities to American odds with vig; compare to market lines | **done**: 2.6 pts from the market on average |
-| 5 | LLM injury agent; measure whether it improves the model | planned |
+| 5 | Injury reports; measure whether they improve the model | **in progress**: official reports with a free parser close 39% of the gap to the market; LLM extraction and the live agent are next |
 | — | Web page: my line vs. the market line, per game | **done**: static page in [`web/`](web/) |
 
 ## Step 1 result: 2024-25
@@ -150,6 +150,42 @@ On spreads my picks win at a coin-flip rate. 52.4% is needed to break even at �
 
 Output: `data/processed/lines.csv`, one row per game with my lines next to the market's. [`web/index.html`](web/) shows the same data as an interactive page, with filters by season, team and situation.
 
+## Step 5a: official injury reports, free parser
+
+The NBA publishes an injury report PDF three times a day through 2020-21 and hourly since. Each lists every injured or resting player with a status: Out, Doubtful, Questionable, Probable or Available. Reports go back to January 2019, so this step covers 2019-20 to 2024-25.
+
+**Getting the right report.** Each game uses the last report stamped at least 30 minutes before tip-off. Tip times come from the NBA schedule, and the stamp is read from the report's own header, not its file name. A report was found for 99.6% of games; the misses are early tip-offs in the three-a-day years. That's 3,429 PDFs (191 MB, not committed).
+
+**Parsing.** [nbabet/injuries.py](nbabet/injuries.py) reads word positions with pdfplumber and assigns each word to a column using the header row, so it handles the three layouts the league has used. Rows are anchored on the status column, because names, team names and reasons all wrap onto extra lines. Unknown teams or statuses stop the run instead of being skipped. 96.9% of listed players match a player who has played for that team; the rest are mostly two-way players or players hurt for the whole season.
+
+**Feature.** A player's value is his average Game Score over his team's previous 20 games, counting 0 for the games he missed ([nbabet/players.py](nbabet/players.py)). That way a star who has been out for a month has little value left to lose: the team's recent results, and its Elo, already reflect playing without him. A team's missing value is the sum over its listed players of P(sits | status) × value. The model gets home missing value minus away missing value. How often each status sits is measured on the training seasons (range over the five folds):
+
+| Status | Share who sat |
+|---|---|
+| Out | 99.6–99.9% |
+| Doubtful | 98–100% |
+| Questionable | 45–49% |
+| Probable | 9–10% |
+| Available | 12–13% |
+
+**Test.** Walk-forward, as before: for each test season, the status weights and both regressions are fit on 2019-20 through the season before. Both models use the same training games and the same Elo; the only difference is the injury feature. Log loss on each test season (lower is better):
+
+| Season | Games | Without injuries | With injuries | Market |
+|---|---|---|---|---|
+| 2020-21 | 1,080 | 0.6412 | 0.6355 | 0.6165 |
+| 2021-22 | 1,230 | 0.6319 | 0.6196 | 0.6047 |
+| 2022-23 | 1,230 | 0.6453 | 0.6383 | 0.6243 |
+| 2023-24 | 1,230 | 0.6089 | 0.6012 | 0.5813 |
+| 2024-25 | 1,230 | 0.6046 | 0.5906 | 0.5823 |
+| **All 6,000** | | **0.6260** | **0.6166** | **0.6015** |
+
+- **It helps every season.** Log loss improves by 0.0095 per game (95% interval 0.0064 to 0.0125). That's more than everything Elo + logistic regression gained over raw Elo.
+- **It closes 39% of the gap to the market**, from 0.0245 to 0.0151. The market is still better: it sees late scratches after the report, lineup news, and how much each player really matters.
+- **The size is sensible.** The coefficient is about −0.18 per 10 Game Score points. Losing a player like Jokić (about 26) moves a 60% home favorite to roughly 49%.
+- Valuing players by minutes instead of Game Score helps a little less (0.0079).
+
+Output: `data/processed/injuries_<season>.csv` (each game's report lines) and `data/processed/injury_predictions.csv`. Next: grade the parser against about 50 hand-checked reports, and compare Claude's extraction on the same ones.
+
 ## Setup
 
 ```bash
@@ -161,6 +197,8 @@ python -m nbabet.baseline --test 2024-25
 python -m nbabet.backtest
 python -m nbabet.lines
 python -m nbabet.export_web   # then open web/index.html
+python -m nbabet.injuries --season 2019-20 --season 2020-21 --season 2021-22 --season 2022-23 --season 2023-24 --season 2024-25
+python -m nbabet.injury_model
 pytest
 ```
 
@@ -183,7 +221,11 @@ nbabet/
   backtest.py       walk-forward backtest over many seasons
   lines.py          probabilities -> moneylines and spreads; comparison with the market
   export_web.py     per-game lines -> web/data.js for the page
-tests/              team map, pivot, join, odds and line conversions, Elo + backtest leakage, rest days
+  injuries.py       official injury report PDFs: download, parse, last report before tip-off
+  players.py        player box scores, recent contribution, report name matching
+  injury_model.py   walk-forward test of the injury feature
+tests/              team map, pivot, join, odds and line conversions, Elo + backtest leakage, rest days,
+                    injury report parsing + report choice, player values
 web/                static page: my lines vs. the market's (open web/index.html)
 ```
 
@@ -197,7 +239,7 @@ web/                static page: my lines vs. the market's (open web/index.html)
 
 Two parts, kept apart so the backtest stays honest:
 
-- **Historical extraction (for the backtest).** The NBA publishes timestamped injury report PDFs several times a day. For each game, take the last report before tip-off and extract `player, team, status, reason, report_time` with Claude using structured outputs, run through the Batches API. A plain rule-based PDF parser is the baseline. Both are graded on about 50 hand-labeled reports, and cost per season is tracked.
+- **Historical extraction (for the backtest).** The free parser is done (Step 5a above). The NBA publishes timestamped injury report PDFs several times a day. For each game, take the last report before tip-off and extract `player, team, status, reason, report_time` with Claude using structured outputs, run through the Batches API. A plain rule-based PDF parser is the baseline. Both are graded on about 50 hand-labeled reports, and cost per season is tracked.
 - **Live news agent (forward-test only).** A Claude Managed Agent with web search runs before tip-off. It reads team and beat-writer news for late scratches and game-time decisions and outputs the same schema. It is **never** used in backtests: a web search today returns articles written after the game.
 
 Feature: for each team, missing value = Σ (status weight × player value), and the model gets the home value minus the away value. Player value is computed only from games before that date. Status weights come from how often "Questionable" players actually played. The test is the change in test-season log loss with and without the feature. The market already prices injuries in, so the realistic gain is over my own baseline, not over Vegas.
